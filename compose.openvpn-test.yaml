@@ -1,0 +1,15 @@
+# Test-only alternative for kernels without Linux policy routing.
+services:
+  gluetun:
+    image: !reset null
+    build: ./e2e
+    networks:
+      default:
+        ipv4_address: 172.29.248.11
+    command: ["sh", "-ec", "dnsmasq --no-resolv --server=10.77.0.1 --no-hosts && exec openvpn --config /profile/client.ovpn"]
+  backend:
+    profiles: [e2e]
+    build: .
+    network_mode: service:gluetun
+    volumes:
+      - ./e2e/backend:/config:ro

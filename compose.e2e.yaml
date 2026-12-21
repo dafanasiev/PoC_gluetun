@@ -1,0 +1,51 @@
+services:
+  server:
+    profiles: [e2e]
+    build: ./e2e
+    devices: [/dev/net/tun:/dev/net/tun]
+    cap_add: [NET_ADMIN]
+    volumes: [profile:/profile]
+    networks:
+      default:
+        ipv4_address: 172.29.248.10
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      retries: 45
+  gluetun:
+    profiles: [e2e]
+    container_name: !reset null
+    restart: "no"
+    depends_on:
+      server:
+        condition: service_healthy
+    volumes: !override
+      - profile:/profile:ro
+    environment:
+      OPENVPN_CUSTOM_CONFIG: /profile/client.ovpn
+      DNS_UPSTREAM_RESOLVER_TYPE: plain
+      DNS_UPSTREAM_PLAIN_ADDRESSES: 10.77.0.1:53
+      DNS_REBINDING_PROTECTION_EXEMPT_HOSTNAMES: tunnel.test,direct.test
+      HEALTH_TARGET_ADDRESSES: 10.77.0.1:9000
+  router:
+    profiles: [e2e]
+    user: "0:0"
+    restart: "no"
+    ports: !reset []
+    volumes: !override
+      - profile:/config
+    networks:
+      default:
+        ipv4_address: 172.29.248.20
+  tests:
+    profiles: [e2e]
+    build: ./e2e
+    command: python3 -u test.py
+    depends_on: [router]
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.248.0/24
+volumes:
+  profile:

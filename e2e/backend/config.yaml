@@ -1,0 +1,13 @@
+listen: ":1080"
+web: ":8080"
+vpn: "gluetun:1080"
+dns: "10.77.0.1:53"
+connect_timeout: 10s
+udp_idle: 60s
+udp_advertise: "172.29.248.11"
+udp_first: 12000
+udp_last: 12031
+allow_anonymous: true
+users: {}
+# users:
+#   alice: "password"

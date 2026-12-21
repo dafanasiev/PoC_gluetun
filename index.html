@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain Router</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1080px;background:#f3f6fa;color:#17283f;font:15px system-ui}
+header,.row,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:23px;margin-right:auto}h2{font-size:17px;margin:0 0 12px}
+section{background:white;border:1px solid #dfe5ef;border-radius:14px;padding:18px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}
+input,textarea,button,select{border:1px solid #ccd6e2;padding:9px;border-radius:7px;background:white;font:inherit;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:550;font-size:14px}button:hover{background:#e2ecfe}
+.primary{background:#2356bf;color:white}.primary:hover{background:#163d90}
+textarea{width:100%;margin-bottom:8px}main{height:220px;overflow:auto;margin:12px 0;border-block:1px solid #edf1f7}
+main label{display:block;padding:6px;overflow-wrap:anywhere;font-family:monospace}
+main label:hover{background:#edf4fd}small,#status{color:#516682}
+#error{color:#b62525;white-space:pre-wrap}#events .row{padding:10px 0;border-bottom:1px solid #edf1f7;overflow-wrap:anywhere}
+.row span{flex:1;min-width:120px}footer{margin-top:10px}
+.events-title{justify-content:space-between;margin-bottom:12px}.events-title h2{margin:0}
+button:disabled{opacity:.5;cursor:default}
+.actions{display:flex;gap:6px}.trash{display:grid;place-items:center;color:#586b83}
+.trash:hover,.trash:focus-visible{color:#b62525;background:#fff0f0;border-color:#efbaba}
+</style>
+<header><h1>Domain Router</h1><span id="status"></span><label>Профиль <select id="user"></select></label><button id="refresh">Обновить</button></header>
+<p id="error" role="alert"></p>
+<section class="row"><input id="filter" placeholder="Поиск по спискам"><input id="host" placeholder="Домен или IP"><button id="check">Проверить маршрут</button><strong id="result"></strong></section>
+<div class="grid" id="lists"></div>
+<small>VPN имеет приоритет и используется по умолчанию. По одному правилу на строку. Форматы — example.org, *.example.org, =example.org, IP, CIDR, 192.168.*.*, 2001:db8::*.</small>
+<section><div class="row events-title"><h2>Последние ошибки</h2><button id="clear" disabled>Очистить список</button></div><div id="events"></div></section>
+<script>
+const $=id=>document.getElementById(id)
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function button(text,fn){const b=el('button',text);b.onclick=fn;return b}
+function trashButton(f,row){
+ const trash=button('',async()=>{
+ trash.disabled=true
+ try{
+ await api('/api/failures/'+encodeURIComponent(f.ID)+'?'+new URLSearchParams({user:f.User}),{method:'DELETE',headers:{'X-Router':'edit'}})
+ if(!row.isConnected)return
+ row.remove()
+ if(!$('events').childElementCount){
+ $('events').textContent='Ошибок пока нет'
+ $('clear').disabled=true
+ }
+ }catch(e){
+ if(row.isConnected){$('error').textContent=e.message;trash.disabled=false}
+ }
+ })
+ trash.className='trash'
+ trash.title='Удалить ошибку из истории — '+f.Host
+ trash.setAttribute('aria-label',trash.title)
+ trash.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg>'
+ return trash
+}
+let serial=0
+async function api(url,opts){
+ const r=await fetch(url,opts)
+ if(!r.ok)throw Error(await r.text())
+ return r.status===204?null:r.json()
+}
+async function edit(Side,Action,Rules){
+ if(!Rules.length)return
+ try{
+ await api('/api',{method:'POST',headers:{'X-Router':'edit','Content-Type':'application/json'},body:JSON.stringify({User:$('user').value,Side,Action,Rules})})
+ await load()
+ }catch(e){$('error').textContent=e.message}
+}
+const byName=new Intl.Collator('ru',{numeric:true,sensitivity:'base'})
+function panel(side,items){
+ const box=el('section',''),area=el('textarea',''),list=el('main',''),bar=el('footer','')
+ area.placeholder='Добавить домены или сети'
+ const selected=()=>Array.from(list.querySelectorAll('input:checked'),i=>i.value)
+ const add=button('Добавить',()=>edit(side,'add',area.value.split(/\s+/).filter(Boolean)))
+ add.className='primary'
+ for(const v of [...items].sort(byName.compare)){
+ const label=el('label',''),input=el('input','')
+ input.type='checkbox';input.value=v;label.append(input,' '+v);list.append(label)
+ }
+ bar.append(button(side==='vpn'?'В Bypass →':'← В VPN',()=>edit(side,'move',selected())),button('Удалить',()=>edit(side,'delete',selected())))
+ box.append(el('h2',side.toUpperCase()+' · '+items.length),area,add,list,bar)
+ return box
+}
+function filter(){document.querySelectorAll('main label').forEach(l=>l.style.display=l.textContent.includes($('filter').value.toLowerCase())?'':'none')}
+async function load(check=false){
+ const n=++serial,u=$('user').value||'_'
+ if(!check){$('clear').disabled=true;$('lists').replaceChildren();$('events').replaceChildren()}
+ $('error').textContent=''
+ try{
+ const s=await api('/api?'+new URLSearchParams({user:u,host:check?$('host').value:''}))
+ if(n!==serial)return
+ $('result').textContent=s.route?s.route.toUpperCase()+' · '+s.rule:''
+ if(check)return
+ $('user').replaceChildren(...s.users.map(v=>new Option(v==='_'?'Глобальный':v,v,false,v===u)))
+ $('status').textContent='SOCKS Gluetun '+(s.reachable?'доступен':'недоступен')
+ $('lists').replaceChildren(panel('vpn',s.vpn),panel('bypass',s.bypass));filter()
+ $('events').replaceChildren()
+ const seen=new Set()
+ for(const f of s.failures||[]){
+ if(seen.has(f.Host))continue
+ seen.add(f.Host)
+ const row=el('div','');row.className='row'
+ const actions=el('div','');actions.className='actions'
+ actions.append(button('+ Bypass',()=>edit('bypass','addFromFailures',[f.Host])),trashButton(f,row))
+ row.append(el('strong',f.Host),el('span',[f.Time,f.Proto,f.Port,f.Route,f.Error].join(' · ')),actions)
+ $('events').append(row)
+ }
+ $('clear').disabled=!seen.size
+ if(!seen.size)$('events').textContent='Ошибок пока нет'
+ }catch(e){$('error').textContent=e.message}
+}
+$('clear').onclick=async()=>{
+ const user=$('user').value
+ $('clear').disabled=true
+ try{
+ await api('/api/failures?'+new URLSearchParams({user}),{method:'DELETE',headers:{'X-Router':'edit'}})
+ if($('user').value===user)$('events').textContent='Ошибок пока нет'
+ }catch(e){
+ if($('user').value===user){$('error').textContent=e.message;$('clear').disabled=false}
+ }
+}
+$('filter').oninput=filter;$('check').onclick=()=>load(true)
+$('refresh').onclick=$('user').onchange=()=>load()
+load()
+</script></html>

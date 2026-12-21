@@ -7,11 +7,13 @@ services:
       - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun
-    ports:
-      - "127.0.0.100:1080:1080/tcp" # SOCKS5 TCP & handshake
-      - "127.0.0.100:1080:1080/udp" # SOCKS5 UDP relay
     volumes:
-      - $XDG_RUNTIME_DIR/gluetun.ovpn:/gluetun/custom.conf:ro
+      - type: bind
+        source: ${OVPN_FILE:-./gluetun.ovpn}
+        target: /gluetun/custom.conf
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       - SOCKS5_LOG=on
       - LOG_LEVEL=debug
@@ -22,7 +24,7 @@ services:
       - PUBLICIP_ENABLED=false
 
       - HEALTH_SMALL_CHECK_TYPE=dns
-      - HEALTH_TARGET_ADDRESSES=example.com:80
+      - HEALTH_TARGET_ADDRESSES=ifconfig.me:80
       - HEALTH_RESTART_VPN=off
 
       - BLOCK_MALICIOUS=off
@@ -43,4 +45,19 @@ services:
       - SOCKS5_LISTENING_ADDRESS=:1080
       #- SOCKS5_USER=socksuser
       #- SOCKS5_PASSWORD=sockspass
+    restart: unless-stopped
+
+  router:
+    build: .
+    depends_on:
+      - gluetun
+    user: "${ROUTER_UID:-1000}:${ROUTER_GID:-1000}"
+    cap_drop: [ALL]
+    read_only: true
+    ports:
+      - "127.0.0.100:1080:1080/tcp"
+      - "127.0.0.100:11000-11031:11000-11031/udp"
+      - "127.0.0.100:8080:8080/tcp"
+    volumes:
+      - ./config:/config
     restart: unless-stopped

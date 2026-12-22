@@ -24,7 +24,7 @@ services:
       - PUBLICIP_ENABLED=false
 
       - HEALTH_SMALL_CHECK_TYPE=dns
-      - HEALTH_TARGET_ADDRESSES=ifconfig.me:80
+      - HEALTH_TARGET_ADDRESSES=example.com:80
       - HEALTH_RESTART_VPN=off
 
       - BLOCK_MALICIOUS=off
